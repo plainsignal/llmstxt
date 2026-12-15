@@ -5,7 +5,7 @@
 :root {
   color-scheme: light dark;
 
-  --frame: #4ec820;
+  --frame: #39ff14;
   --on-frame: #10180b;
   --on-frame-hover: rgb(16 24 11 / 0.1);
 
@@ -19,10 +19,10 @@
   --action: #151b11;
   --action-hover: #2c3626;
   --on-action: #ffffff;
-  --action-icon: #6fe042;
+  --action-icon: #39ff14;
 
   --accent: #2b7a0b;
-  --progress: #4ec820;
+  --progress: #39ff14;
   --danger: #b3261e;
   --danger-well: #fdf0ee;
 
@@ -32,10 +32,6 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --frame: #24500f;
-    --on-frame: #ecf7e6;
-    --on-frame-hover: rgb(236 247 230 / 0.12);
-
     --sheet: #181c16;
     --well: #21261e;
     --line: #363d32;
@@ -43,12 +39,12 @@
     --ink: #eff3ec;
     --muted: #a7b2a0;
 
-    --action: #4ec820;
-    --action-hover: #66d93b;
+    --action: #39ff14;
+    --action-hover: #7dff63;
     --on-action: #10180b;
     --action-icon: #10180b;
 
-    --accent: #83dd5d;
+    --accent: #5cff3d;
     --danger: #ff9d93;
     --danger-well: #35201d;
   }
