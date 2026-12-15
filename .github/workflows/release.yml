@@ -1,0 +1,54 @@
+# Publishes a GitHub release with the Chrome Web Store ZIP whenever the version
+# in extension/manifest.json changes on main. Can also be run by hand.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [extension/manifest.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(jq -er .version extension/manifest.json)
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$version is already released. Raise the version in extension/manifest.json to release again."
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.exists != 'true'
+        with:
+          node-version: 22
+
+      - name: Test
+        if: steps.version.outputs.exists != 'true'
+        run: |
+          (cd test && npm ci && npx playwright install --with-deps chromium)
+          make test
+
+      - name: Build and publish
+        if: steps.version.outputs.exists != 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          make build
+          mv llmstxt-extension.zip "llmstxt-extension-$TAG.zip"
+          gh release create "$TAG" "llmstxt-extension-$TAG.zip" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
