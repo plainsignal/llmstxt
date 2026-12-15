@@ -1,22 +1,7 @@
 // popup.js
 document.addEventListener('DOMContentLoaded', () => {
-  const ICONS = {
-    info: `<svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24"
-         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 9v2m0 4h.01" />
-      <circle cx="12" cy="12" r="9" />
-    </svg>`,
-    success: `<svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24"
-         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9 12l2 2 4-4" />
-      <circle cx="12" cy="12" r="9" />
-    </svg>`,
-    error: `<svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24"
-         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M10.29 3.86L1.82 18a1 1 0 0 0 .86 1.5h18.64a1 1 0 0 0 .86-1.5L13.71 3.86a1 1 0 0 0-1.72 0z" />
-      <path d="M12 9v4m0 4h.01" />
-    </svg>`
-  };
+  // log types that get an icon; plain progress lines stay quiet
+  const LOG_ICONS = { success: 'check', error: 'alert' };
 
   const warningEl = document.getElementById('warning');
   const spinnerEl = document.getElementById('spinner');
@@ -27,11 +12,20 @@ document.addEventListener('DOMContentLoaded', () => {
   const urlMdEl = document.getElementById('url-md');
   const urlSpinner = document.getElementById('url-spinner');
   const copyBtn = document.getElementById('copy-current-btn');
-  const labelSpan = copyBtn.querySelector('.btn-label');
+  const sitemapPanel = document.getElementById('sitemap');
+  const scanForm = document.getElementById('scan-form');
+  const hintEl = document.getElementById('sitemap-hint');
+  const zipNameEl = document.getElementById('zip-name');
+  const statusTitle = document.getElementById('status-title');
+  const statusCount = document.getElementById('status-count');
+  const statusNote = document.getElementById('status-note');
+  const outputEl = document.getElementById('output');
+  const mdSizeEl = document.getElementById('md-size');
 
   const zip = new JSZip();
   let totalCount = 0;
   let completedCount = 0;
+  let failedCount = 0;
   const llmsTxtEntries = []; // Array to store entries for llms.txt
 
   // 1) Ask the service worker to boot the offscreen page if needed
@@ -68,28 +62,30 @@ document.addEventListener('DOMContentLoaded', () => {
   async function startScan(url) {
     totalCount = 0;
     completedCount = 0;
+    failedCount = 0;
     llmsTxtEntries.length = 0; // Clear previous entries
     zip.folder('pages');
-    log('info', 'Fetching sitemap...');
+    log('info', `Reading ${url}`);
     const urls = await collectUrls(url);
     totalCount = urls.length;
+    statusTitle.textContent = 'Converting pages';
     updateProgress();
 
     let firstPageTitle = '';
     let firstPageDescription = '';
 
     for (const pageUrl of urls) {
-      log('info', `Fetching page: ${pageUrl}`);
+      log('info', `Converting ${pageUrl}`);
       try {
-        log('info', `Rendering page via offscreen DOM: ${pageUrl}`);
         let html;
         try {
           html = await fetchPageContent(pageUrl);
         } catch (err) {
           log('error', `Error processing ${pageUrl}: ${err.message}`);
+          failedCount++;
+          updateProgress();
           continue;
         }
-        log('info', 'Converting to Markdown');
         let doc = new DOMParser().parseFromString(html, 'text/html');
         doc = pruneDoc(doc)
         const titleEl = doc.querySelector('title');
@@ -119,12 +115,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
       } catch (err) {
         log('error', `Error processing ${pageUrl}: ${err.message}`);
+        failedCount++;
       }
       completedCount++;
       updateProgress();
     }
 
-    log('info', 'Generating ZIP...');
+    log('info', 'Building the ZIP');
+    statusTitle.textContent = 'Building your ZIP';
 
     // Generate llms.txt content
     const llmsTxtContent = [
@@ -141,7 +139,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const filename = `${domain}.zip`;
     const blobUrl = URL.createObjectURL(blob);
     chrome.downloads.download({ url: blobUrl, filename });
-    log('info', 'Download started');
+    log('success', 'Download started');
+    return filename;
   }
 
   function generateMD(doc, pageUrl) {
@@ -198,16 +197,38 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Tab switching
-  document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.tab, .tab-content').forEach(x => x.classList.remove('active'));
-      tab.classList.add('active');
-      document.getElementById(tab.dataset.tab).classList.add('active');
+  const tabEls = [...document.querySelectorAll('.tab')];
+
+  function selectTab(tab) {
+    document.querySelectorAll('.tab, .tab-content').forEach(x => x.classList.remove('active'));
+    tabEls.forEach(t => {
+      t.setAttribute('aria-selected', String(t === tab));
+      t.tabIndex = t === tab ? 0 : -1;
+    });
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.tab).classList.add('active');
+  }
+
+  tabEls.forEach((tab, i) => {
+    tab.addEventListener('click', () => selectTab(tab));
+    tab.addEventListener('keydown', e => {
+      const target = {
+        ArrowRight: tabEls[(i + 1) % tabEls.length],
+        ArrowLeft: tabEls.at(i - 1),
+        Home: tabEls[0],
+        End: tabEls.at(-1)
+      }[e.key];
+      if (!target) return;
+      e.preventDefault();
+      selectTab(target);
+      target.focus();
     });
   });
 
+  document.getElementById('version').textContent = `Version ${chrome.runtime.getManifest().version}`;
+
   chrome.tabs.query({ active: true, currentWindow: true }, async tabs => {
-    currentUrl = tabs[0].url;
+    const currentUrl = tabs[0].url;
     let sitemapValue = '';
 
     try {
@@ -215,28 +236,108 @@ document.addEventListener('DOMContentLoaded', () => {
       // only auto-fill if it's an HTTP(S) page
       if (urlObj.protocol === 'http:' || urlObj.protocol === 'https:') {
         sitemapValue = `${urlObj.origin}/sitemap.xml`;
+        setHint('Filled in from your current tab. Change it if your sitemap is somewhere else.');
       }
     } catch (e) {
       // malformed URL? leave sitemapValue ''
     }
     sitemapIn.value = sitemapValue;
+    updateZipName();
+    document.getElementById('page-title').textContent = tabs[0].title || 'Current tab';
+    document.getElementById('page-url').textContent = currentUrl || '';
   });
 
+  sitemapIn.addEventListener('input', () => {
+    updateZipName();
+    if (hintEl.classList.contains('error')) setHint('Usually found at /sitemap.xml on your site.');
+  });
+
+  function setHint(text, isError = false) {
+    hintEl.textContent = text;
+    hintEl.classList.toggle('error', isError);
+    sitemapIn.setAttribute('aria-invalid', String(isError));
+  }
+
+  // Name the ZIP in the preview the way the download will be named
+  function updateZipName() {
+    let host = '';
+    try {
+      host = new URL(sitemapIn.value.trim()).hostname;
+    } catch (e) {
+      // still typing
+    }
+    zipNameEl.textContent = `${host || 'example.com'}.zip`;
+  }
+
+  function setPhase(phase) {
+    const running = phase === 'running';
+    sitemapPanel.dataset.phase = phase;
+    startBtn.disabled = running;
+    sitemapIn.disabled = running;
+    startBtn.querySelector('.btn-label').textContent =
+      running ? 'Converting…' : phase === 'failed' ? 'Try again' : 'Convert site and download';
+    show(warningEl, running ? 'block' : 'none');
+    show(spinnerEl, running ? 'block' : 'none');
+  }
+
+  function setNote(text) {
+    statusNote.textContent = text;
+    statusNote.hidden = !text;
+  }
+
+  const pages = n => `${n} ${n === 1 ? 'page' : 'pages'}`;
+
+  function showResult(filename) {
+    if (!totalCount) {
+      setPhase('failed');
+      statusTitle.textContent = 'No pages found in this sitemap';
+      setNote(`${filename} was still downloaded, but it has no pages. Check that the URL points to an XML sitemap.`);
+      return;
+    }
+    setPhase('done');
+    statusTitle.textContent = `${filename} is downloading`;
+    const converted = totalCount - failedCount;
+    setNote(failedCount
+      ? `${pages(converted)} converted. ${pages(failedCount)} couldn’t be converted; see the red lines below.`
+      : `${pages(converted)} converted. Upload the files to your site, then open Embed to link them.`);
+  }
+
   // scan handler
-  startBtn.addEventListener('click', () => {
+  scanForm.addEventListener('submit', async e => {
+    e.preventDefault();
     const url = sitemapIn.value.trim();
-    if (!url) return alert('Enter a sitemap URL.');
-    logEl.innerHTML = '';
-    show(warningEl, 'flex');
-    show(spinnerEl, 'inline-block');
-    log('info', 'Starting scan...');
-    startScan(url).finally(() => show(spinnerEl, 'none'));
+    if (!url) {
+      setHint('Enter your sitemap’s URL to start.', true);
+      sitemapIn.focus();
+      return;
+    }
+    setHint(hintEl.textContent);
+    logEl.textContent = '';
+    setNote('');
+    statusTitle.textContent = 'Reading your sitemap';
+    statusCount.textContent = '';
+    setPhase('running');
+    try {
+      showResult(await startScan(url));
+    } catch (err) {
+      console.error('Scan failed', err);
+      log('error', `Scan stopped: ${err.message}`);
+      setPhase('failed');
+      statusTitle.textContent = totalCount ? 'The scan stopped early' : 'Couldn’t read that sitemap';
+      setNote(totalCount
+        ? 'Nothing was downloaded. Try again.'
+        : 'Open the URL in a tab to check that it loads, then try again.');
+    }
   });
 
   convertBtn.addEventListener('click', async () => {
-    urlSpinner.style.display = 'block';
+    show(urlSpinner);
+    show(copyBtn, 'none');
     urlMdEl.textContent = '';
-    copyBtn.style.display = 'flex';   // show the button when ready
+    mdSizeEl.textContent = '';
+    outputEl.classList.remove('failed');
+    outputEl.classList.add('converting');
+    convertBtn.disabled = true;
 
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -259,35 +360,45 @@ document.addEventListener('DOMContentLoaded', () => {
         md
       ].filter(Boolean).join('\n\n');
       urlMdEl.textContent = markdown;
+      mdSizeEl.textContent = `${markdown.length.toLocaleString()} characters`;
+      show(copyBtn, 'flex');   // only once there is something to copy
     }
     catch (err) {
+      outputEl.classList.add('failed');
       urlMdEl.textContent = `Error: ${err.message}`;
     }
     finally {
-      urlSpinner.style.display = 'none';
+      show(urlSpinner, 'none');
+      outputEl.classList.remove('converting');
+      convertBtn.disabled = false;
     }
   });
 
-  copyBtn.addEventListener('click', () => {
-    const text = urlMdEl.textContent || '';
-    navigator.clipboard.writeText(text)
-      .then(() => {
-        // only update the label text
-        labelSpan.textContent = 'Copied!';
-        // revert after 2s
-        setTimeout(() => {
-          labelSpan.textContent = 'Copy Markdown';
-        }, 2000);
-      })
-      .catch(err => {
-        console.error('Copy failed', err);
-        labelSpan.textContent = 'Failed to copy';
-        setTimeout(() => {
-          labelSpan.textContent = 'Copy Markdown';
-        }, 2000);
-      });
-  });
+  async function copyWithFeedback(btn, text) {
+    const label = btn.querySelector('.btn-label');
+    btn.dataset.label ??= label.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.classList.add('copied');
+      label.textContent = 'Copied!';
+    } catch (err) {
+      console.error('Copy failed', err);
+      label.textContent = 'Failed to copy';
+    }
+    // revert after 2s, counted from the latest click
+    clearTimeout(btn.revertTimer);
+    btn.revertTimer = setTimeout(() => {
+      btn.classList.remove('copied');
+      label.textContent = btn.dataset.label;
+    }, 2000);
+  }
 
+  copyBtn.addEventListener('click', () => copyWithFeedback(copyBtn, urlMdEl.textContent));
+
+  document.querySelectorAll('[data-copy]').forEach(btn => {
+    const code = btn.closest('.snippet').querySelector('code');
+    btn.addEventListener('click', () => copyWithFeedback(btn, code.textContent));
+  });
 
   function pruneDoc(doc) {
     doc.querySelectorAll('style, script:not([type="application/ld+json"])')
@@ -349,7 +460,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (res.status === 429) {
         const ra = parseInt(res.headers.get('Retry-After'));
         const wait = (!isNaN(ra) ? ra * 1000 : Math.min(2 ** attempt * 1000, 30000));
-        log('error', `429 received, waiting ${wait}ms`);
+        log('error', `429 received, waiting ${wait / 1000}s`);
         await delay(wait);
         if (attempt < 5) return fetchWithRetry(url, attempt + 1);
         throw new Error('Max retries reached');
@@ -359,7 +470,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       if (attempt < 5) {
         const wait = Math.min(2 ** attempt * 1000, 30000);
-        log('error', `Error: ${err.message}, retrying in ${wait}ms`);
+        log('error', `Error: ${err.message}, retrying in ${wait / 1000}s`);
         await delay(wait);
         return fetchWithRetry(url, attempt + 1);
       }
@@ -377,18 +488,23 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function updateProgress() {
-    const bar = document.getElementById('progress-bar');
-    if (!bar) return;                     // ← gracefully do nothing
-    const pct = totalCount
-      ? Math.round((completedCount / totalCount) * 100)
-      : 0;
-    bar.style.width = pct + '%';
+    // pages that failed to load never reach completedCount, so count outcomes instead
+    const handled = Math.min(llmsTxtEntries.length + failedCount, totalCount);
+    const pct = totalCount ? Math.round((handled / totalCount) * 100) : 0;
+    document.getElementById('progress-bar').style.width = pct + '%';
+    document.getElementById('progress-container').setAttribute('aria-valuenow', pct);
+    statusCount.textContent = totalCount ? `${handled} of ${totalCount}` : '';
   }
 
   function log(type, msg) {
     const entry = document.createElement('div');
     entry.className = `log-entry ${type}`;
-    entry.innerHTML = (ICONS[type] || ICONS.info) + `<span>${msg}</span>`;
+    if (LOG_ICONS[type]) {
+      entry.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#i-${LOG_ICONS[type]}" /></svg>`;
+    }
+    const text = document.createElement('span');
+    text.textContent = msg;   // sitemap URLs are untrusted: never parse them as HTML
+    entry.appendChild(text);
     logEl.appendChild(entry);
     logEl.scrollTop = logEl.scrollHeight;
   }
