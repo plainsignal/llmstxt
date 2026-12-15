@@ -1,426 +1,210 @@
-<!-- popup.html -->
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
   <meta charset="UTF-8" />
-  <style>
-    /* ---------- Box Sizing & Layout ---------- */
-    *,
-    *::before,
-    *::after {
-      box-sizing: border-box;
-    }
-
-    body {
-      font-family: system-ui, sans-serif;
-      margin: 0;
-      width: 428px;
-      min-height: 576px;
-      background: #fff;
-      color: #202124;
-      display: flex;
-      flex-direction: column;
-    }
-
-    #container {
-      flex: 1;
-      flex-direction: column;
-      height: 100%;
-    }
-
-    /* ---------- Tabs ---------- */
-    #tabs {
-      display: flex;
-      background: #f1f3f4;
-    }
-
-    .tab {
-      flex: 1;
-      padding: 10px;
-      text-align: center;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      /* stack icon over text */
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-      /* vertical spacing between icon & label */
-      font-size: 14px;
-      color: #5f6368;
-      transition: background-color 0.2s;
-      border-bottom: 1px solid #dadce0;
-    }
-
-    .tab.active {
-      background: #fff;
-      color: #1a73e8;
-      border-bottom: 1px solid #fff;
-    }
-
-    .tab:hover:not(.active) {
-      background: #e8eaed;
-    }
-
-    /* ---------- Tab Content ---------- */
-    .tab-content {
-      display: none;
-      padding: 16px;
-      flex: 1;
-      overflow-y: auto;
-    }
-
-    .tab-content.active {
-      display: block;
-    }
-
-    /* ---------- Inputs & Buttons ---------- */
-    #sitemap-url {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #dadce0;
-      border-radius: 8px;
-      font-size: 14px;
-      margin-bottom: 12px;
-    }
-
-    #sitemap-url:focus {
-      outline: none;
-      border-color: #1a73e8;
-      box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.2);
-    }
-
-    button {
-      background-color: #1a73e8;
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      padding: 10px;
-      font-size: 14px;
-      font-weight: 500;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      cursor: pointer;
-      transition: background-color 0.2s;
-      width: 100%;
-      margin-bottom: 12px;
-    }
-
-    button:hover {
-      background-color: #1669c1;
-    }
-
-    /* ---------- Icons ---------- */
-    svg.icon {
-      width: 20px;
-      height: 20px;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 2;
-    }
-
-    /* ---------- Warning ---------- */
-    #warning {
-      display: none;
-      background: #fff4e5;
-      color: #663c00;
-      border: 1px solid #ffd8a8;
-      border-radius: 8px;
-      padding: 10px;
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 13px;
-    }
-
-    /* ---------- Progress Bar ---------- */
-    #progress-container {
-      background: #e0e0e0;
-      border-radius: 4px;
-      overflow: hidden;
-      height: 8px;
-      margin: 12px 0;
-    }
-
-    #progress-bar {
-      background: #188038;
-      width: 0%;
-      height: 100%;
-      transition: width 0.25s ease;
-    }
-
-    /* ---------- Spinner ---------- */
-    #spinner {
-      display: none;
-      margin: 16px auto;
-      width: 32px;
-      height: 32px;
-      animation: spin 1s linear infinite;
-    }
-
-    #spinner circle {
-      stroke: #1a73e8;
-      stroke-linecap: round;
-      stroke-dasharray: 100;
-      stroke-dashoffset: 25;
-    }
-
-    @keyframes spin {
-      to {
-        transform: rotate(360deg);
-      }
-    }
-
-    /* ---------- Logs ---------- */
-    #log {
-      max-height: 180px;
-      overflow-y: auto;
-      scroll-behavior: smooth;
-      background: #f1f3f4;
-      border-radius: 8px;
-      padding: 8px;
-      font-size: 12px;
-      line-height: 1.4;
-      margin-bottom: 12px;
-    }
-
-    .log-entry {
-      display: flex;
-      align-items: flex-start;
-      gap: 6px;
-      margin-bottom: 6px;
-    }
-
-    .log-entry.success svg {
-      stroke: #188038;
-    }
-
-    .log-entry.info svg {
-      stroke: #1a73e8;
-    }
-
-    .log-entry.error svg {
-      stroke: #d93025;
-    }
-
-    /* ---------- URL→MD Tab styling ---------- */
-    #url pre {
-      background: #f1f3f4;
-      padding: 10px;
-      border-radius: 8px;
-      font-size: 12px;
-      overflow-x: auto;
-      max-height: 300px;
-    }
-
-    /* Embed panel code blocks */
-    #embed pre {
-      background: #f8f9fa;
-      border: 1px solid #dadce0;
-      border-left: 4px solid #1a73e8;
-      border-radius: 6px;
-      padding: 12px;
-      font-family: Menlo, Monaco, Consolas, monospace;
-      font-size: 13px;
-      line-height: 1.4;
-      overflow-x: auto;
-      margin: 8px 0 16px;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    #embed pre code {
-      display: block;
-      background: transparent;
-      padding: 0;
-      color: #202124;
-    }
-
-    #embed strong {
-      display: block;
-      margin-top: 12px;
-      font-size: 14px;
-    }
-
-    .footer {
-      font-size: 0.8rem;
-      text-align: right;
-      padding: 0 0.5rem 0.5rem 0;
-      color: #6b7280;
-      flex-shrink: 0;
-    }
-
-    #copy-current-btn {
-      background-color: #188038;
-      /* green */
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 8px 12px;
-      font-size: 14px;
-      display: none;
-      /* show via JS when ready */
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      cursor: pointer;
-      transition: background-color 0.2s;
-    }
-
-    #copy-current-btn:hover {
-      background-color: #14652a;
-    }
-  </style>
+  <title>LLMs.txt Generator</title>
+  <link rel="stylesheet" href="popup.css" />
 </head>
 
 <body>
-  <div id="container">
+  <!-- Icon set: 24px grid, 1.75 stroke -->
+  <svg hidden>
+    <symbol id="i-site" viewBox="0 0 24 24"><path d="M12 3v5M5 16v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2M12 8v8" /><rect x="9.5" y="3" width="5" height="5" rx="1.2" /><rect x="2.5" y="16" width="5" height="5" rx="1.2" /><rect x="9.5" y="16" width="5" height="5" rx="1.2" /><rect x="16.5" y="16" width="5" height="5" rx="1.2" /></symbol>
+    <symbol id="i-page" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m7.5 7-5 5 5 5M16.5 7l5 5-5 5M14 4.5l-4 15" /></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.75v.01" /></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1 1" /><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" /></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19.5h15" /></symbol>
+    <symbol id="i-convert" viewBox="0 0 24 24"><path d="M4 8h14M14.5 4.5 18 8l-3.5 3.5M20 16H6M9.5 12.5 6 16l3.5 3.5" /></symbol>
+    <symbol id="i-zip" viewBox="0 0 24 24"><path d="M4 8v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M3 4h18v4H3zM10 12h4" /></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2.5 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11.5" height="11.5" rx="2" /><path d="M5.5 15a2 2 0 0 1-2-2V5.5a2 2 0 0 1 2-2H13a2 2 0 0 1 2 2" /></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></symbol>
+    <symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m8 12.3 2.8 2.7L16 9.5" /></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z" /><path d="M12 10v4M12 16.75v.01" /></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-4M12 16V5M17 16V9" /></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M8 16 17 7M9.5 7H17v7.5" /></symbol>
+  </svg>
 
-    <!-- Tabs -->
-    <div id="tabs">
-      <div class="tab active" data-tab="generator">
-        <!-- document-text -->
-        <svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round"
-            d="M7.5 3h7.5l6 6v11.25a1.5 1.5 0 0 1-1.5 1.5H7.5A1.5 1.5 0 0 1 6 20.25V4.5A1.5 1.5 0 0 1 7.5 3z" />
-          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v6h6M9 13.5h6m-6 3h3" />
-        </svg>
-        LLMsTxt Generator
-      </div>
-      <div class="tab" data-tab="url">
-        <!-- globe-alt icon -->
-        <svg xmlns="http://www.w3.org/2000/svg" class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-          stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M12 2a10 10 0 100 20 10 10 0 000-20z" />
-          <path stroke-linecap="round" stroke-linejoin="round" d="M2.05 12h19.9M12 21.95v-19.9" />
-        </svg>
-        Current Page
-      </div>
-      <div class="tab" data-tab="embed">
-        <!-- link icon -->
-        <svg xmlns="http://www.w3.org/2000/svg" class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-          stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M10 13a2 2 0 102 2h8a2 2 0 100-4h-8a2 2 0 00-2 2z" />
-          <path stroke-linecap="round" stroke-linejoin="round" d="M14 11a2 2 0 10-2-2H4a2 2 0 100 4h8a2 2 0 002-2z" />
-        </svg>
-        Embed
-      </div>
-      <div class="tab" data-tab="about">
-        <!-- information-circle -->
-        <svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round"
-            d="M12 9.75h.008v.008H12v-.008zm0 1.5h.008v4.5H12v-4.5z" />
-          <path stroke-linecap="round" stroke-linejoin="round"
-            d="M12 2.25a9.75 9.75 0 1 1 0 19.5 9.75 9.75 0 0 1 0-19.5z" />
-        </svg>
-        About
-      </div>
-    </div>
+  <header class="brand">
+    <svg viewBox="0 0 64 54" aria-hidden="true">
+      <path fill="#fff" d="M6 0h52a6 6 0 0 1 6 6v48L34 45H6a6 6 0 0 1-6-6V6a6 6 0 0 1 6-6z" />
+      <path fill="none" stroke="#10180b" stroke-width="4.5" d="M19 14 9 22.5 19 31M45 14l10 8.5L45 31M36.5 11l-9 23" />
+    </svg>
+    <h1>LLMs.txt Generator</h1>
+  </header>
 
-    <!-- Generator Panel -->
-    <div id="generator" class="tab-content active">
-      <label for="sitemap-url" style="font-size:14px; font-weight:500; margin-bottom:4px; display:block;">
-        Sitemap link
-      </label>
-      <input id="sitemap-url" type="text" placeholder="https://example.com/sitemap.xml" />
-      <button id="start-btn" aria-label="Scan Sitemap and Convert">
-        <!-- magnifying-glass -->
-        <svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 1 0-14 0 7 7 0 0 0 14 0z" />
-        </svg>
-        Scan & Convert
-      </button>
-      <div id="warning" role="alert">
-        <!-- exclamation-triangle -->
-        <svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round"
-            d="M13 16h-2m0-4h.01M12 2.25a9.75 9.75 0 1 0 0 19.5 9.75 9.75 0 0 0 0-19.5z" />
-        </svg>
-        Please do not close the window while processing.
-      </div>
-      <div id="progress-container">
-        <div id="progress-bar"></div>
-      </div>
-      <svg id="spinner" viewBox="0 0 50 50">
-        <circle cx="25" cy="25" r="20" stroke-width="5" fill="none" />
-      </svg>
-      <div id="log" aria-live="polite"></div>
-    </div>
-
-    <!-- Current-Page → Markdown Panel -->
-    <div id="url" class="tab-content">
-      <button id="convert-current-btn">Convert Current Page</button>
-      <!-- no main #log here -->
-      <div id="url-spinner" style="display:none; text-align:center; margin:10px;">
-        <!-- reuse your spinner SVG -->
-        <svg viewBox="0 0 50 50" width="32" height="32" class="icon">
-          <circle cx="25" cy="25" r="20" stroke-width="5" fill="none" />
-        </svg>
-      </div>
-      <pre><code id="url-md"></code></pre>
-      <!-- Copy button, hidden until after conversion -->
-      <button id="copy-current-btn">
-        <span class="btn-icon">
-          <!-- clipboard-document-list icon -->
-          <svg xmlns="http://www.w3.org/2000/svg" class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"
-            stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002
-               2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 3h6a2 2 0 012 2v2H7V5a2 2
-               0 012-2z" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 8h6M9 12h6M9 16h6" />
-          </svg>
-        </span>
-        <span class="btn-label">Copy Markdown</span>
-      </button>
-    </div>
-
-    <!-- Embed Panel -->
-    <div id="embed" class="tab-content">
-      <h2 style="margin-top:0;font-size:16px;">Embed llms.txt file</h2>
-      <p style="font-size:13px; line-height:1.5;">
-        You can expose your generated single <code>llms.txt</code> file like:
-      </p>
-      <strong>1. Link tag</strong>
-      <pre><code>&lt;link rel="alternate" type="text/markdown" href="https://example.com/llms.txt" title="LLM-friendly version"&gt;</code></pre>
-
-      <strong>2. Meta tag</strong>
-      <pre><code>&lt;meta name="llms-txt" content="https://example.com/llms.txt"&gt;</code></pre>
-
-      <h2 style="margin-top:0;font-size:16px;">Embed llms-full.txt files</h2>
-      <p style="font-size:13px; line-height:1.5;">
-        You can expose your <code>llms-full.txt</code> files via (you can use any name but the proposal is to use
-        <code>llms-full.txt</code> like <code>robots.txt</code>):
-      </p>
-
-      <strong>1. Link tag</strong>
-      <pre><code>&lt;link rel="alternate" type="text/markdown" href="https://example.com/path/to/llms-full.txt" title="LLM-friendly version"&gt;</code></pre>
-
-      <strong>2. Meta tag</strong>
-      <pre><code>&lt;meta name="llms-full-txt" content="https://example.com/path/to/llms-full.txt"&gt;</code></pre>
-    </div>
-
-    <!-- About Panel -->
-    <div id="about" class="tab-content">
-      <h2 style="margin-top:0;font-size:16px;">About LLMsTxt Generator</h2>
-      <p style="font-size:13px; line-height:1.5;">
-        Version 1.0 — converts your sitemap to LLM (AI) readable markdown in llms.txt format for providing RAG to LLMs.
-      </p>
-      <p style="font-size:13px; line-height:1.5;">
-        Developed by <a href="https://plainsignal.com/?utm_source=llmtxt&utm_medium=extension&utm_campaign="
-          target="_blank">PlainSignal</a>
-        <a href="https://github.com/plainsignal/llmstxt" target="_blank">GitHub Repo</a>
-      </p>
-    </div>
+  <div id="tabs" role="tablist" aria-label="Tools">
+    <button type="button" class="tab active" id="tab-sitemap" data-tab="sitemap" role="tab" aria-controls="sitemap" aria-selected="true">
+      <svg class="icon" aria-hidden="true"><use href="#i-site" /></svg>
+      Whole site
+    </button>
+    <button type="button" class="tab" id="tab-url" data-tab="url" role="tab" aria-controls="url" aria-selected="false" tabindex="-1">
+      <svg class="icon" aria-hidden="true"><use href="#i-page" /></svg>
+      This page
+    </button>
+    <button type="button" class="tab" id="tab-embed" data-tab="embed" role="tab" aria-controls="embed" aria-selected="false" tabindex="-1">
+      <svg class="icon" aria-hidden="true"><use href="#i-code" /></svg>
+      Embed
+    </button>
+    <button type="button" class="tab" id="tab-about" data-tab="about" role="tab" aria-controls="about" aria-selected="false" tabindex="-1">
+      <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
+      About
+    </button>
   </div>
 
-  <div class="footer">developed by <a
+  <main id="container">
+    <!-- Sitemap → ZIP -->
+    <div id="sitemap" class="tab-content active" role="tabpanel" aria-labelledby="tab-sitemap" data-phase="idle">
+      <h2>Turn your whole site into llms.txt</h2>
+      <p class="lede">Reads your sitemap, converts every page to Markdown that AI tools can read, and downloads it all as one ZIP.</p>
+
+      <form id="scan-form" novalidate>
+        <label for="sitemap-url">Sitemap URL</label>
+        <div class="field">
+          <svg class="icon" aria-hidden="true"><use href="#i-link" /></svg>
+          <input id="sitemap-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="sitemap-hint"
+            placeholder="https://example.com/sitemap.xml" />
+        </div>
+        <p id="sitemap-hint" class="hint" aria-live="polite">Usually found at /sitemap.xml on your site.</p>
+        <button id="start-btn" type="submit" class="primary">
+          <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+          <span class="btn-label">Convert site and download</span>
+        </button>
+      </form>
+
+      <section id="preview">
+        <h3>What you’ll get</h3>
+        <dl class="tree">
+          <div><svg class="icon" aria-hidden="true"><use href="#i-zip" /></svg><dt id="zip-name">example.com.zip</dt></div>
+          <div class="nested"><svg class="icon" aria-hidden="true"><use href="#i-page" /></svg><dt>llms.txt</dt><dd>Index linking to every page</dd></div>
+          <div class="nested"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg><dt>pages/</dt><dd>One Markdown file per page</dd></div>
+        </dl>
+      </section>
+
+      <section id="run" aria-label="Scan progress">
+        <div class="status">
+          <svg id="spinner" class="spinner" viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="20" /></svg>
+          <svg class="icon is-done" aria-hidden="true"><use href="#i-done" /></svg>
+          <svg class="icon is-failed" aria-hidden="true"><use href="#i-alert" /></svg>
+          <span id="status-title" role="status"></span>
+          <span id="status-count"></span>
+        </div>
+        <div id="progress-container" role="progressbar" aria-label="Pages converted" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="progress-bar"></div>
+        </div>
+        <p id="warning">Keep this window open until the download starts. Closing it stops the scan.</p>
+        <p id="status-note" hidden></p>
+        <div id="log" role="log" aria-label="Activity" aria-live="off" tabindex="0"></div>
+      </section>
+    </div>
+
+    <!-- Current page → Markdown -->
+    <div id="url" class="tab-content" role="tabpanel" aria-labelledby="tab-url">
+      <h2>Convert the page you’re on</h2>
+      <p class="lede">Uses the page exactly as it’s loaded in your tab, including content added by JavaScript.</p>
+      <div id="page-card">
+        <svg class="icon" aria-hidden="true"><use href="#i-page" /></svg>
+        <div>
+          <p id="page-title">Current tab</p>
+          <p id="page-url"></p>
+        </div>
+      </div>
+      <button id="convert-current-btn" type="button" class="primary">
+        <svg class="icon" aria-hidden="true"><use href="#i-convert" /></svg>
+        Convert to Markdown
+      </button>
+      <section class="output" id="output" aria-label="Converted Markdown">
+        <header>
+          <span>Markdown<span id="md-size"></span></span>
+          <button type="button" class="copy" id="copy-current-btn">
+            <svg class="icon is-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+            <svg class="icon is-copied" aria-hidden="true"><use href="#i-check" /></svg>
+            <span class="btn-label">Copy Markdown</span>
+          </button>
+          <svg id="url-spinner" class="spinner" viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="20" /></svg>
+        </header>
+        <pre tabindex="0"><code id="url-md"></code></pre>
+      </section>
+    </div>
+
+    <!-- Embed -->
+    <div id="embed" class="tab-content" role="tabpanel" aria-labelledby="tab-embed">
+      <h2>Help AI tools find your files</h2>
+      <p class="lede">Upload the files to your site, then paste a tag into your page’s <code>&lt;head&gt;</code>. Replace the example.com address with your own.</p>
+
+      <section>
+        <h3>llms.txt</h3>
+        <p>The index of your whole site.</p>
+        <div class="snippet">
+          <header>Link tag
+          <button type="button" class="copy" data-copy aria-label="Copy link tag">
+            <svg class="icon is-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+            <svg class="icon is-copied" aria-hidden="true"><use href="#i-check" /></svg>
+            <span class="btn-label">Copy</span>
+          </button>
+          </header>
+          <pre><code>&lt;link rel="alternate" type="text/markdown" href="https://example.com/llms.txt" title="LLM-friendly version"&gt;</code></pre>
+        </div>
+        <div class="snippet">
+          <header>Meta tag
+          <button type="button" class="copy" data-copy aria-label="Copy meta tag">
+            <svg class="icon is-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+            <svg class="icon is-copied" aria-hidden="true"><use href="#i-check" /></svg>
+            <span class="btn-label">Copy</span>
+          </button>
+          </header>
+          <pre><code>&lt;meta name="llms-txt" content="https://example.com/llms.txt"&gt;</code></pre>
+        </div>
+      </section>
+
+      <section>
+        <h3>llms-full.txt</h3>
+        <p>The full text of a single page. Any file name works, but <code>llms-full.txt</code> is the proposed standard, like <code>robots.txt</code>.</p>
+        <div class="snippet">
+          <header>Link tag
+          <button type="button" class="copy" data-copy aria-label="Copy link tag">
+            <svg class="icon is-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+            <svg class="icon is-copied" aria-hidden="true"><use href="#i-check" /></svg>
+            <span class="btn-label">Copy</span>
+          </button>
+          </header>
+          <pre><code>&lt;link rel="alternate" type="text/markdown" href="https://example.com/path/to/llms-full.txt" title="LLM-friendly version"&gt;</code></pre>
+        </div>
+        <div class="snippet">
+          <header>Meta tag
+          <button type="button" class="copy" data-copy aria-label="Copy meta tag">
+            <svg class="icon is-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+            <svg class="icon is-copied" aria-hidden="true"><use href="#i-check" /></svg>
+            <span class="btn-label">Copy</span>
+          </button>
+          </header>
+          <pre><code>&lt;meta name="llms-full-txt" content="https://example.com/path/to/llms-full.txt"&gt;</code></pre>
+        </div>
+      </section>
+    </div>
+
+    <!-- About -->
+    <div id="about" class="tab-content" role="tabpanel" aria-labelledby="tab-about">
+      <h2>Your website, readable by AI</h2>
+      <p class="lede">LLMs.txt Generator converts web pages to Markdown in the llms.txt format, ready to publish on your site or use as context for an AI tool.</p>
+      <ul class="facts">
+        <li><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg><div><strong>Private by design</strong><span>Pages are converted in your browser. Nothing is sent to us.</span></div></li>
+        <li><svg class="icon" aria-hidden="true"><use href="#i-code" /></svg><div><strong>Open source</strong><span>Free to use and change under the Apache 2.0 license.</span></div></li>
+      </ul>
+      <ul class="links">
+        <li><a href="https://plainsignal.com/?utm_source=llmtxt&utm_medium=extension&utm_campaign=" target="_blank"><svg class="icon" aria-hidden="true"><use href="#i-chart" /></svg>PlainSignal, the makers<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg></a></li>
+        <li><a href="https://github.com/plainsignal/llmstxt" target="_blank"><svg class="icon" aria-hidden="true"><use href="#i-code" /></svg>Source code on GitHub<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg></a></li>
+      </ul>
+      <p id="version"></p>
+    </div>
+  </main>
+
+  <footer class="footer">Developed by <a
       href="https://plainsignal.com/?utm_source=seo_auditor_chrome_extension&utm_medium=chrome_extension&utm_campaign=tools"
-      target="_blank" title="Privacy-focused, simple website analytics">PlainSignal</a></div>
+      target="_blank" title="Privacy-focused, simple website analytics">PlainSignal</a></footer>
 
   <!-- libs -->
   <script src="libs/turndown.min.js"></script>

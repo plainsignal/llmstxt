@@ -19,7 +19,7 @@ LLMsTxt Generator is a Chrome Extension. It scans your `sitemap.xml`, convert pa
 
 - **Current Page Converter**
 
-  - One-click “Convert Current Page” grabs the **rendered DOM** (supports SPA/React/Vue content).
+  - One-click “Convert to Markdown” grabs the **rendered DOM** (supports SPA/React/Vue content).
   - Prepends `<title>` as `# Heading` and `<meta name="description">` as `> Blockquote`.
   - Ideal for ad-hoc page audits, AI training data extraction, and quick Markdown previews.
 
@@ -41,10 +41,10 @@ LLMsTxt Generator is a Chrome Extension. It scans your `sitemap.xml`, convert pa
 
 - **Intuitive Modern UI**
 
-  - Four tabs: **Generator**, **Current Page**, **Embed**, **About**.
-  - Real-time **progress bar** & **auto-scrolling log**.
+  - Four tabs: **Whole site**, **This page**, **Embed**, **About**, in light and dark themes.
+  - Real-time **progress bar**, page count & **auto-scrolling log**, with a clear result when a scan finishes or fails.
   - ⚠️ User warning prevents accidental closure during scanning.
-  - **Copy to Clipboard** for instant Markdown transfer.
+  - **Copy to Clipboard** for Markdown and embed tags.
 
 - **Privacy-First & Offline-Capable**
 
@@ -76,6 +76,15 @@ LLMsTxt Generator is a Chrome Extension. It scans your `sitemap.xml`, convert pa
 - **AI & LLM Workflows**: Prep training data, generate knowledge bases, accelerate AI-driven insights.
 - **Developer Productivity**: Integrates with CI pipelines, GitHub Actions, and static site generators.
 - **Flexibility & Extensibility**: Open-source under Apache 2.0
+
+## Development
+
+Load the `extension` folder as an unpacked extension in `chrome://extensions`. Browser tests live in `test`:
+
+```sh
+cd test && npm install && npx playwright install chromium
+make -C .. test
+```
 
 ## Related Content
 
