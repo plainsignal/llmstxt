@@ -1,13 +1,13 @@
 /*
- * The popup is the extension icon, opened up: a speech-bubble sheet on a green
- * frame, with ink-black marks. Every colour is a token so light and dark stay in step.
+ * The popup is the extension icon, opened up: a speech-bubble sheet on an
+ * evergreen frame. Every colour is a token so light and dark stay in step.
  */
 :root {
   color-scheme: light dark;
 
-  --frame: #39ff14;
-  --on-frame: #10180b;
-  --on-frame-hover: rgb(16 24 11 / 0.1);
+  --frame: #123c2b;
+  --on-frame: #f1f7f2;
+  --on-frame-hover: rgb(241 247 242 / 0.12);
 
   --sheet: #ffffff;
   --well: #f3f6f1;
@@ -16,13 +16,13 @@
   --ink: #151b11;
   --muted: #566150;
 
-  --action: #151b11;
-  --action-hover: #2c3626;
+  --action: #123c2b;
+  --action-hover: #1c543d;
   --on-action: #ffffff;
-  --action-icon: #39ff14;
+  --action-icon: #7fe05c;
 
-  --accent: #2b7a0b;
-  --progress: #39ff14;
+  --accent: #1b7042;
+  --progress: #2fa35c;
   --danger: #b3261e;
   --danger-well: #fdf0ee;
 
@@ -32,6 +32,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --frame: #1a5940;
+    --progress: #74d957;
+
     --sheet: #181c16;
     --well: #21261e;
     --line: #363d32;
@@ -39,12 +42,12 @@
     --ink: #eff3ec;
     --muted: #a7b2a0;
 
-    --action: #39ff14;
-    --action-hover: #7dff63;
-    --on-action: #10180b;
-    --action-icon: #10180b;
+    --action: #74d957;
+    --action-hover: #8ee575;
+    --on-action: #0c1f15;
+    --action-icon: #0c1f15;
 
-    --accent: #5cff3d;
+    --accent: #86df6c;
     --danger: #ff9d93;
     --danger-well: #35201d;
   }
