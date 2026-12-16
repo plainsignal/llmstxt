@@ -1,81 +1,76 @@
-# LLMs.Txt Generator
+# LLMs.txt Generator
 
-LLMsTxt Generator is a Chrome Extension. It scans your `sitemap.xml`, convert pages & live sites to LLM-optimized Markdown files, and export them in a single zip file. It generates an overall `llms.txt` file which includes all the links and additionally generates one `llms-full.txt` per page. If you want to be precise, you can remove unrelated links from the generated `txt` file.
+A Chrome extension that turns your website into Markdown that AI tools can read. It reads your `sitemap.xml`, converts each page it lists, and downloads everything as one ZIP: an `llms.txt` index plus a Markdown file for every converted page. You can also convert just the page you have open and copy the result.
 
 ---
+
+## What You Get
+
+The ZIP is named after your domain, for example `example.com.zip`:
+
+```
+example.com.zip
+├── llms.txt                  index with the title and link of every converted page
+└── pages/
+    ├── home-llms.txt         one Markdown file per page
+    └── pricing-llms.txt
+```
 
 ## Key Features
 
-- **Recursive Sitemap Scanning**
+- **Whole site**
 
-  - Parses your `sitemap.xml` and any nested sitemaps, following only valid `http(s)` URLs.
-  - Filters out non-HTTP links for focused scanning.
+  - Fills in `/sitemap.xml` for the site in your current tab. You can change it.
+  - Follows nested sitemaps whose addresses end in `.xml`.
+  - Shows a progress bar, a page count and a live log.
+  - Skips pages that fail to load and tells you how many could not be converted.
+  - Downloads the ZIP automatically when the scan finishes.
 
-- **Markdown Export (LLMsTxt Format)**
+- **This page**
 
-  - Converts HTML pages into clean **ATX-style headings** (`#`, `##`, …), fenced code blocks, and absolute URLs.
-  - Removes `<script>`, `<style>`, and `<button>` tags; preserves **JSON-LD** (`application/ld+json` & `application/json+ld`) as formatted code snippets.
-  - Resolves relative links and images to **full URLs** for seamless static `llms.txt` content generation.
+  - Converts the page as it is loaded in your tab, including content added by JavaScript (React, Vue and other single-page apps).
+  - Copies the Markdown with one click.
 
-- **Current Page Converter**
+- **Markdown output**
 
-  - One-click “Convert to Markdown” grabs the **rendered DOM** (supports SPA/React/Vue content).
-  - Prepends `<title>` as `# Heading` and `<meta name="description">` as `> Blockquote`.
-  - Ideal for ad-hoc page audits, AI training data extraction, and quick Markdown previews.
+  - Puts `<title>` at the top as a `#` heading, followed by `<meta name="description">` as a `>` quote.
+  - Keeps headings, lists, links, images and fenced code blocks.
+  - Turns relative links and image addresses into full URLs.
+  - Removes scripts and styles. JSON-LD is kept only by **This page**, and only when it is in the page body.
 
-- **Embed & SEO Metadata Guidance**
+- **Embed tags**
 
-  - Built-in **Embed** tab with snippets:
+  - Ready-to-copy tags that help AI tools find your files:
 
     ```html
-    <link
-      rel="alternate"
-      type="text/llmtxt"
-      href="https://example.com/llms-full.txt"
-      title="LLMsTxt version"
-    />
-    <meta name="llmtxt" content="https://example.com/llms-full.txt" />
+    <link rel="alternate" type="text/markdown" href="https://example.com/llms.txt" title="LLM-friendly version">
+    <meta name="llms-txt" content="https://example.com/llms.txt">
     ```
 
-  - Publish `llms-full.txt` files alongside your pages for easy LLM ingestion and SEO signals.
+  - The same pair is included for `llms-full.txt`, for the full text of a single page. To use it, rename the page files or change the address in the tag to match.
 
-- **Intuitive Modern UI**
+- **Private**
 
-  - Four tabs: **Whole site**, **This page**, **Embed**, **About**, in light and dark themes.
-  - Real-time **progress bar**, page count & **auto-scrolling log**, with a clear result when a scan finishes or fails.
-  - ⚠️ User warning prevents accidental closure during scanning.
-  - **Copy to Clipboard** for Markdown and embed tags.
+  - Pages are converted in your browser. The extension downloads them directly from the website you scan, has no tracking, and sends nothing to us.
 
-- **Privacy-First & Offline-Capable**
+- **Easy to use**
 
-  - 100% local conversion—no external servers, no tracking.
-  - Uses Chrome MV3 Offscreen API (or MV2 tab scripting fallback) for accurate DOM parsing.
+  - Light and dark themes that follow your system, and tabs that work from the keyboard.
 
 ---
 
-## How It Works
+## How to Use It
 
-1. **Auto-Detect** your sitemap URL (`https://your-site.com/sitemap.xml`) on secure pages.
-2. **Offscreen Rendering** fetches pages in a hidden DOM, executing scripts for dynamic content.
-3. **Clean & Normalize** HTML: strip unwanted nodes, normalize whitespace per text node.
-4. **Convert to Markdown** with Turndown:
+1. Open your website and click the extension.
+2. Check the sitemap address, then choose **Convert site and download**.
+3. Keep the popup open until the download starts. Closing it stops the scan.
+4. Review the files, upload them to your site, and add a tag from the **Embed** tab.
 
-   - Headings → `#`–`######`
-   - Code → `lang …`
-   - Links → `[text](absolute-url)`
-   - Images → `![alt](absolute-url)`
-   - JSON-LD → `application/ld+json …`
+## Good to Know
 
-5. **Download or Copy** your domain’s ZIP or current-page Markdown.
-
----
-
-## Why Choose LLMsTxt Generator?
-
-- **SEO & Content Marketing**: Ideal for content audits, static migrations, UTM tracking, and structured data extraction.
-- **AI & LLM Workflows**: Prep training data, generate knowledge bases, accelerate AI-driven insights.
-- **Developer Productivity**: Integrates with CI pipelines, GitHub Actions, and static site generators.
-- **Flexibility & Extensibility**: Open-source under Apache 2.0
+- A whole-site scan reads the HTML your server sends and does not run JavaScript. If a page builds its content in the browser, open it and use **This page** instead.
+- Text from buttons and menus can appear in the Markdown, so review the files before you publish them.
+- Sitemap entries that are not `http(s)` links are tried and reported as failed.
 
 ## Development
 
