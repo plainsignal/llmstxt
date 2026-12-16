@@ -21,7 +21,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Read the version
         id: version
@@ -33,7 +33,7 @@ jobs:
             echo "::notice::v$version is already released. Raise the version in extension/manifest.json to release again."
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: steps.version.outputs.exists != 'true'
         with:
           node-version: 22
