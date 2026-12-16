@@ -21,9 +21,9 @@ example.com.zip
 - **Whole site**
 
   - Fills in `/sitemap.xml` for the site in your current tab. You can change it.
-  - Follows nested sitemaps whose addresses end in `.xml`.
+  - Follows sitemap indexes and nested sitemaps, including `.gz` files.
   - Shows a progress bar, a page count and a live log.
-  - Skips pages that fail to load and tells you how many could not be converted.
+  - Skips error pages and files that are not web pages, and tells you how many could not be converted.
   - Downloads the ZIP automatically when the scan finishes.
 
 - **This page**
@@ -36,7 +36,7 @@ example.com.zip
   - Puts `<title>` at the top as a `#` heading, followed by `<meta name="description">` as a `>` quote.
   - Keeps headings, lists, links, images and fenced code blocks.
   - Turns relative links and image addresses into full URLs.
-  - Removes scripts and styles. JSON-LD is kept only by **This page**, and only when it is in the page body.
+  - Removes scripts and styles. JSON-LD is kept when it is in the page body.
 
 - **Embed tags**
 
@@ -70,7 +70,7 @@ example.com.zip
 
 - A whole-site scan reads the HTML your server sends and does not run JavaScript. If a page builds its content in the browser, open it and use **This page** instead.
 - Text from buttons and menus can appear in the Markdown, so review the files before you publish them.
-- Sitemap entries that are not `http(s)` links are tried and reported as failed.
+- Sitemap entries that are not `http(s)` links are skipped.
 
 ## Development
 

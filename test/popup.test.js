@@ -1,15 +1,18 @@
 // Drives the real extension in Chromium against a local site.
 import { after, before, beforeEach, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { chromium } from 'playwright';
 
 const extension = path.resolve(import.meta.dirname, '../extension');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'llmstxt-'));
 const coverage = [];
+const hits = [];
 let server, origin, context, popupUrl, popup, pageErrors;
 
 const html = (title, description = '') => `<html><head><title>${title}</title>
@@ -25,14 +28,39 @@ const routes = {
   '/nested.xml': () => urlset('/b', '/sitemap.xml'),
   '/empty.xml': () => urlset(),
   '/bad-page.xml': () => urlset('/', 'http://localhost:1/%3Cimg%20src=x%3E', '/b'),
-  '/one.xml': () => urlset('/b')
+  '/one.xml': () => urlset('/b'),
+  '/index.xml': () => `<sitemapindex>${['/gone.xml', '/map?page=1', '/zipped.xml.gz', '/index.xml']
+    .map(l => `<sitemap><loc>${l}</loc></sitemap>`).join('')}</sitemapindex>`,
+  '/map?page=1': () => urlset('<![CDATA[/b]]>'),
+  '/zipped.xml.gz': () => zlib.gzipSync(urlset('/')),
+  '/odd.xml': () => urlset('/list?a=1&amp;b=2', '/list?a=2', '/b', '/b', 'mailto:a@b.c', '/missing', '/file.pdf', '/latin', '/unknown-charset', '/moved', '/meta'),
+  '/two-gone.xml': () => urlset('/gone.xml', '/gone2.xml', '/b'),
+  '/meta': () => Buffer.from('<meta charset="iso-8859-1"><base href="http://["><title>Ol\xe9</title><a href="x">X</a>', 'latin1'),
+  '/list?a=1&b=2': () => html('List\n  [one]'),
+  '/list?a=2': () => html(''),
+  '/file.pdf': () => '%PDF-1',
+  '/latin': () => Buffer.from(html('Caf\xe9'), 'latin1'),
+  '/unknown-charset': () => html('Plain'),
+  '/deep/page/': () => '<title>Deep</title><a href="next">Next</a>',
+  '/markup': () => `<html><head><title>Markup</title><base href="/base/"></head><body>
+    <p>Read the <a href="docs_(v2)">docs</a> <b>now</b> please. <a name="x">Anchor</a> <a href="http://[bad">Broken</a></p>
+    <a href="card"><h3>Card</h3><p>Text</p></a>
+    <p>Icon: <a href="icon" aria-label="Home"><svg></svg></a><a href="none"><svg></svg></a> <a href="tip" title="Tip"><svg></svg></a> <a href="t" title="Hidden">Shown</a></p>
+    <p>Pic: <img src="p.png" alt="A\n pic"><img alt="no source"></p>
+    <pre><code class="language-c++">if x:\n    y  = 1\n\`\`\`\n</code></pre>
+    <pre>a_b<br>c</pre>
+    <script type="application/ld+json">{"a": 1}</script><script>no()</script></body></html>`
 };
 
 before(async () => {
   server = http.createServer((req, res) => {
     if (req.url === '/broken') return req.socket.destroy();
+    if (req.url === '/moved') return res.writeHead(302, { location: '/deep/page/' }).end();
+    hits.push(req.url);
     const body = routes[req.url];
-    res.writeHead(body ? 200 : 404, { 'content-type': req.url.endsWith('.xml') ? 'text/xml' : 'text/html' });
+    const type = { '/file.pdf': 'application/pdf', '/latin': 'text/html; charset=iso-8859-1', '/unknown-charset': 'text/html; charset=nope' }[req.url];
+    if (req.url === '/meta') return res.end(body());   // no Content-Type header
+    res.writeHead(body ? 200 : 404, { 'content-type': type ?? (req.url.endsWith('.xml') ? 'text/xml' : 'text/html; charset=utf-8') });
     res.end(body?.());
   });
   await new Promise(resolve => server.listen(0, resolve));
@@ -42,8 +70,10 @@ before(async () => {
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
   });
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
-  popupUrl = `chrome-extension://${new URL(worker.url()).host}/popup.html`;
+  // Chrome derives an unpacked extension's id from its path.
+  const id = crypto.createHash('sha256').update(extension).digest('hex').slice(0, 32)
+    .replace(/./g, c => String.fromCharCode(97 + parseInt(c, 16)));
+  popupUrl = `chrome-extension://${id}/popup.html`;
   await (await context.newPage()).goto(origin);
 });
 
@@ -114,7 +144,7 @@ test('scans nested sitemaps into a ZIP and reports pages that failed', async () 
   assert.equal(await text('#status-count'), '3 of 3');
   assert.match(await text('#status-note'), /2 pages converted\. 1 page couldn’t be converted/);
   assert.equal(await popup.getAttribute('#progress-container', 'aria-valuenow'), '100');
-  assert.equal(await popup.locator('.log-entry.error').count(), 1);
+  assert.equal(await popup.locator('.log-entry.error').count(), 3);   // two retries, then the failure
   assert.equal(await popup.isEnabled('#start-btn'), true);
 });
 
@@ -161,7 +191,104 @@ test('waits and retries when the site limits requests', async () => {
     : route.fulfill({ status: 429, headers: { 'Retry-After': '1' } }));
   await scan(`${origin}/one.xml`);
   await phase('done');
-  assert.match(await text('#log'), /429 received, waiting 1s/);
+  assert.match(await text('#log'), /HTTP 429.*retrying in 1s/);
+});
+
+const download = async () => {
+  await phase('done');
+  return popup.evaluate(() => window.downloaded.files);
+};
+
+test('reads indexes, CDATA and .gz sitemaps, and survives a missing one', async () => {
+  await scan(`${origin}/index.xml`);
+  assert.deepEqual(Object.keys(await download()).sort(), ['llms.txt', 'pages/b-llms.txt', 'pages/home-llms.txt']);
+  assert.equal(await text('#status-note'),
+    '2 pages converted. 1 nested sitemap couldn’t be read; see the red lines below.');
+});
+
+test('counts every nested sitemap it could not read', async () => {
+  await scan(`${origin}/two-gone.xml`);
+  await phase('done');
+  assert.match(await text('#status-note'), /2 nested sitemaps couldn’t be read/);
+});
+
+test('handles awkward sitemap entries and pages', async () => {
+  hits.length = 0;
+  await scan(`${origin}/odd.xml`);
+  const files = await download();
+  assert.deepEqual(Object.keys(files).sort(), ['llms.txt', 'pages/b-llms.txt', 'pages/latin-llms.txt',
+    'pages/list-2-llms.txt', 'pages/list-llms.txt', 'pages/meta-llms.txt', 'pages/moved-llms.txt', 'pages/unknown-charset-llms.txt']);
+  assert.match(files['pages/latin-llms.txt'], /^# Café/);
+  assert.match(files['pages/meta-llms.txt'], new RegExp(`^# Olé\\n\\n\\[X\\]\\(${origin}/x\\)`));
+  assert.match(files['pages/moved-llms.txt'], new RegExp(`\\[Next\\]\\(${origin}/deep/page/next\\)`));
+  assert.match(files['llms.txt'], /^# List \[one\]\n/);
+  assert.ok(files['llms.txt'].includes(`* [List \\[one\\]](${origin}/list?a=1&b=2)`));
+  assert.ok(files['llms.txt'].includes(`* [/list](${origin}/list?a=2)`));
+  const log = await text('#log');
+  assert.match(log, /Skipping mailto:a@b\.c/);
+  assert.match(log, /missing: HTTP 404/);
+  assert.match(log, /file\.pdf: Not a web page \(application\/pdf\)/);
+  assert.equal(hits.length, new Set(hits).size, 'every address is requested once');
+});
+
+test('does not carry pages over from an earlier scan', async () => {
+  await scan(`${origin}/index.xml`);
+  await download();
+  await popup.evaluate(() => { delete window.downloaded; });
+  await scan(`${origin}/one.xml`);
+  await popup.waitForFunction(() => window.downloaded);
+  assert.deepEqual(Object.keys(await download()).sort(), ['llms.txt', 'pages/b-llms.txt']);
+});
+
+test('accepts an address without https and rejects other kinds', async () => {
+  await popup.route('https://example.com/sitemap.xml', route => route.fulfill({ body: urlset(`${origin}/b`) }));
+  await scan('example.com/sitemap.xml');
+  await download();
+  assert.equal(await popup.evaluate(() => window.downloaded.filename), 'example.com.zip');
+  await scan('ftp://example.com/sitemap.xml');
+  assert.match(await text('#sitemap-hint'), /That isn’t a web address/);
+});
+
+test('reports a download Chrome refuses', async () => {
+  await popup.evaluate(() => { chrome.downloads.download = () => Promise.reject(new Error('blocked')); });
+  await scan(`${origin}/one.xml`);
+  await phase('failed');
+  assert.match(await text('#log'), /blocked/);
+});
+
+test('keeps text, links and code intact', async t => {
+  const site = context.pages().find(page => page.url().startsWith(origin));
+  t.after(() => site.goto(origin));
+  await site.goto(`${origin}/markup`);
+  await popup.click('#tab-url');
+  await popup.click('#convert-current-btn');
+  await popup.waitForSelector('#copy-current-btn');
+  assert.equal(await popup.textContent('#url-md'), `# Markup
+
+Read the [docs](${origin}/base/docs_%28v2%29) **now** please. Anchor Broken
+
+[Card Text](${origin}/base/card)
+
+Icon: [Home](${origin}/base/icon) [Tip](${origin}/base/tip) [Shown](${origin}/base/t)
+
+Pic: ![A pic](${origin}/base/p.png)
+
+\`\`\`\`c++
+if x:
+    y  = 1
+\`\`\`
+\`\`\`\`
+
+\`\`\`
+a_b
+c
+\`\`\`
+
+\`\`\`application/ld+json
+{"a": 1}
+\`\`\`
+
+Human readable version: ${origin}/markup`);
 });
 
 test('explains a sitemap with no pages', async () => {

@@ -22,102 +22,45 @@ document.addEventListener('DOMContentLoaded', () => {
   const outputEl = document.getElementById('output');
   const mdSizeEl = document.getElementById('md-size');
 
-  const zip = new JSZip();
   let totalCount = 0;
-  let completedCount = 0;
   let failedCount = 0;
+  let failedSitemaps = 0;
   const llmsTxtEntries = []; // Array to store entries for llms.txt
 
-  // 1) Ask the service worker to boot the offscreen page if needed
-  function ensureOffscreenInBackground() {
-    return new Promise(resolve =>
-      chrome.runtime.sendMessage({ action: 'ensureOffscreen' }, resolve)
-    );
-  }
-
-  // 2) Fetch & parse a URL in offscreen, returning its rendered HTML
-  function fetchAndParse(url) {
-    return new Promise((resolve, reject) =>
-      chrome.runtime.sendMessage({ action: 'fetchAndParse', url }, response => {
-        if (response.error) reject(new Error(response.error));
-        else resolve(response.html);
-      })
-    );
-  }
-
-  // 3) In your sitemap‐scan routine, replace fetchWithRetry / fetch(url).text() with:
-  async function fetchPageContent(url) {
-    try {
-      // ensure we have an offscreen context
-      await ensureOffscreenInBackground();
-      // fetch + DOMParser in that hidden context
-      return await fetchAndParse(url);
-    } catch (e) {
-      // fallback to raw fetch if offscreen fails
-      const res = await fetch(url);
-      return await res.text();
-    }
-  }
-
   async function startScan(url) {
+    const zip = new JSZip();   // a fresh one per scan, so sites never mix
+    const usedNames = new Set();
     totalCount = 0;
-    completedCount = 0;
     failedCount = 0;
+    failedSitemaps = 0;
     llmsTxtEntries.length = 0; // Clear previous entries
-    zip.folder('pages');
     log('info', `Reading ${url}`);
-    const urls = await collectUrls(url);
+    const urls = [...new Set(await collectUrls(url))];
     totalCount = urls.length;
     statusTitle.textContent = 'Converting pages';
     updateProgress();
 
-    let firstPageTitle = '';
-    let firstPageDescription = '';
+    let firstPage = null;   // gives llms.txt its heading
 
     for (const pageUrl of urls) {
       log('info', `Converting ${pageUrl}`);
       try {
-        let html;
-        try {
-          html = await fetchPageContent(pageUrl);
-        } catch (err) {
-          log('error', `Error processing ${pageUrl}: ${err.message}`);
-          failedCount++;
-          updateProgress();
-          continue;
-        }
-        let doc = new DOMParser().parseFromString(html, 'text/html');
-        doc = pruneDoc(doc)
-        const titleEl = doc.querySelector('title');
-        const metaDescEl = doc.querySelector('meta[name="description"]');
-        const titleText = titleEl?.textContent.trim() || '';
-        const descText = metaDescEl?.getAttribute('content')?.trim() || '';
+        const res = await fetchWithRetry(pageUrl, 3);
+        const type = res.headers.get('Content-Type') || 'text/html';
+        if (!/^\s*(text\/|application\/xhtml)/i.test(type)) throw new Error(`Not a web page (${type})`);
 
-        // Capture title and description of the first page for llms.txt header
-        if (completedCount === 0) {
-          firstPageTitle = titleText;
-          firstPageDescription = descText;
-        }
+        // after a redirect, relative links belong to the final address
+        const page = convertPage(await readText(res), pageUrl, res.url);
+        firstPage ??= page;
 
-        const slug = slugify(new URL(pageUrl).pathname);
-        const md = generateMD(doc, pageUrl)
-
-        const markdown = [
-          titleText ? `# ${titleText}` : '',
-          descText ? `> ${descText}` : '',
-          md
-        ].filter(Boolean).join('\n\n');
-
-        zip.file(`pages/${slug}-llms.txt`, markdown); // Changed to 'pages' folder
-
-        // Add entry for llms.txt
-        llmsTxtEntries.push(`* [${titleText || new URL(pageUrl).pathname}](${pageUrl})`);
-
+        const { pathname } = new URL(pageUrl);
+        zip.file(`pages/${uniqueName(slugify(pathname), usedNames)}-llms.txt`, page.markdown);
+        const label = (page.title || pathname).replace(/[[\]\\]/g, '\\$&');
+        llmsTxtEntries.push(`* [${label}](${escapeUrl(pageUrl)})`);
       } catch (err) {
         log('error', `Error processing ${pageUrl}: ${err.message}`);
         failedCount++;
       }
-      completedCount++;
       updateProgress();
     }
 
@@ -126,8 +69,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Generate llms.txt content
     const llmsTxtContent = [
-      firstPageTitle ? `# ${firstPageTitle}` : '',
-      firstPageDescription ? `> ${firstPageDescription}` : '',
+      firstPage?.title ? `# ${firstPage.title}` : '',
+      firstPage?.description ? `> ${firstPage.description}` : '',
       '## Pages',
       ...llmsTxtEntries
     ].filter(Boolean).join('\n\n');
@@ -135,65 +78,82 @@ document.addEventListener('DOMContentLoaded', () => {
     zip.file('llms.txt', llmsTxtContent); // Add llms.txt to the root of the zip
 
     const blob = await zip.generateAsync({ type: 'blob' });
-    const domain = new URL(url).hostname;
-    const filename = `${domain}.zip`;
-    const blobUrl = URL.createObjectURL(blob);
-    chrome.downloads.download({ url: blobUrl, filename });
+    const filename = `${new URL(url).hostname}.zip`;
+    await chrome.downloads.download({ url: URL.createObjectURL(blob), filename });
     log('success', 'Download started');
     return filename;
   }
 
-  function generateMD(doc, pageUrl) {
-    const turndownService = new TurndownService({
-      headingStyle: 'atx',
-      codeBlockStyle: 'fenced',
-      fence: '```'     // this is the default, so you can omit it if you want
-    });
+  // HTML → { title, description, markdown }. Links resolve against baseUrl.
+  function convertPage(html, pageUrl, baseUrl = pageUrl) {
+    const doc = pruneDoc(new DOMParser().parseFromString(html, 'text/html'));
+    const title = normalizeWhitespace(doc.querySelector('title')?.textContent || '');
+    const description = normalizeWhitespace(
+      doc.querySelector('meta[name="description"]')?.getAttribute('content') || '');
+    const base = resolveUrl(doc.querySelector('base[href]')?.getAttribute('href') || '', baseUrl) || baseUrl;
+    const markdown = [
+      title ? `# ${title}` : '',
+      description ? `> ${description}` : '',
+      generateMD(doc, base),
+      `Human readable version: ${pageUrl}`
+    ].filter(Boolean).join('\n\n');
+    return { title, description, markdown };
+  }
+
+  // Absolute URL, or '' when the page has a malformed one
+  function resolveUrl(href, base) {
+    try {
+      return new URL(href, base).href;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // Parentheses would end a Markdown link early
+  function escapeUrl(url) {
+    return url.replace(/\(/g, '%28').replace(/\)/g, '%29');
+  }
+
+  function fenced(lang, text) {
+    // the fence must be longer than any run of backticks inside it
+    const longest = Math.max(2, ...(text.match(/`+/g) || []).map(run => run.length));
+    const fence = '`'.repeat(longest + 1);
+    return `\n\n${fence}${lang}\n${text}\n${fence}\n\n`;
+  }
+
+  function generateMD(doc, baseUrl) {
+    const turndownService = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
     turndownService.addRule('jsonLd', {
-      filter: node => {
-        const name = node.nodeName.toLowerCase();
-        const type = node.getAttribute('type') || '';
-        return name === 'script' &&
-          (type === 'application/ld+json' ||
-            type === 'application/json+ld');
-      },
-      replacement: (content, node) => {
-        const type = node.getAttribute('type');
-        const json = node.textContent.trim();
-        return `\n\`\`\`${type}\n${json}\n\`\`\`\n`;
-      }
+      filter: 'script',   // pruneDoc leaves only JSON-LD scripts
+      replacement: (content, node) => fenced(node.getAttribute('type'), node.textContent.trim())
     });
     turndownService.addRule('fencedCodeBlock', {
       filter: 'pre',
       replacement: (content, node) => {
-        const codeNode = node.querySelector('code');
-        const codeText = codeNode ? codeNode.textContent : content;
-        const langMatch = codeNode
-          ? (codeNode.getAttribute('class') || '').match(/language-(\w+)/)
-          : null;
-        const lang = langMatch ? langMatch[1] : '';
-        return `\`\`\`${lang}\n${codeText}\n\`\`\``;
+        const classes = `${node.className} ${node.querySelector('code')?.className || ''}`;
+        const lang = classes.match(/\blanguage-(\S+)/)?.[1] || '';
+        return fenced(lang, node.textContent.replace(/^\n|\s+$/g, ''));
       }
     });
     turndownService.addRule('absoluteLinks', {
       filter: 'a',
       replacement: (content, node) => {
-        const href = node.getAttribute('href') || '';
-        const full = new URL(href, pageUrl).href;
-        return `[${content}](${full})`;
+        // a link may wrap a whole card; Markdown link text has to stay on one line
+        const text = content.replace(/^#{1,6} /gm, '').trim().replace(/\s*\n\s*/g, ' ');
+        const full = node.hasAttribute('href') ? resolveUrl(node.getAttribute('href'), baseUrl) : '';
+        return text && full ? `[${text}](${escapeUrl(full)})` : text;
       }
     });
     turndownService.addRule('absoluteImages', {
       filter: 'img',
       replacement: (content, node) => {
-        const src = node.getAttribute('src') || ''
-        const full = new URL(src, pageUrl).href
-        const alt = node.getAttribute('alt') || ''
-        return `![${alt}](${full})`
+        const src = node.getAttribute('src');
+        const full = src ? resolveUrl(src, baseUrl) : '';
+        const alt = normalizeWhitespace(node.getAttribute('alt') || '');
+        return full ? `![${alt}](${escapeUrl(full)})` : '';
       }
-    })
-    const md = turndownService.turndown(doc.body) + `\n\nHuman readable version: ${pageUrl}`;
-    return md
+    });
+    return turndownService.turndown(doc.body);
   }
 
   // Tab switching
@@ -260,13 +220,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Name the ZIP in the preview the way the download will be named
   function updateZipName() {
-    let host = '';
-    try {
-      host = new URL(sitemapIn.value.trim()).hostname;
-    } catch (e) {
-      // still typing
-    }
-    zipNameEl.textContent = `${host || 'example.com'}.zip`;
+    const url = parseSitemapUrl(sitemapIn.value);
+    zipNameEl.textContent = `${url ? new URL(url).hostname : 'example.com'}.zip`;
+  }
+
+  // Accepts "example.com/sitemap.xml" too. Returns '' unless it is a web address.
+  function parseSitemapUrl(input) {
+    const text = input.trim();
+    const url = resolveUrl(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+    return /^https?:/.test(url) ? url : '';
   }
 
   function setPhase(phase) {
@@ -297,17 +259,23 @@ document.addEventListener('DOMContentLoaded', () => {
     setPhase('done');
     statusTitle.textContent = `${filename} is downloading`;
     const converted = totalCount - failedCount;
-    setNote(failedCount
-      ? `${pages(converted)} converted. ${pages(failedCount)} couldn’t be converted; see the red lines below.`
+    const problems = [
+      failedCount ? `${pages(failedCount)} couldn’t be converted` : '',
+      failedSitemaps ? `${failedSitemaps} nested ${failedSitemaps === 1 ? 'sitemap' : 'sitemaps'} couldn’t be read` : ''
+    ].filter(Boolean).join(' and ');
+    setNote(problems
+      ? `${pages(converted)} converted. ${problems}; see the red lines below.`
       : `${pages(converted)} converted. Upload the files to your site, then open Embed to link them.`);
   }
 
   // scan handler
   scanForm.addEventListener('submit', async e => {
     e.preventDefault();
-    const url = sitemapIn.value.trim();
+    const url = parseSitemapUrl(sitemapIn.value);
     if (!url) {
-      setHint('Enter your sitemap’s URL to start.', true);
+      setHint(sitemapIn.value.trim()
+        ? 'That isn’t a web address. Try something like https://example.com/sitemap.xml.'
+        : 'Enter your sitemap’s URL to start.', true);
       sitemapIn.focus();
       return;
     }
@@ -344,21 +312,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const pageUrl = tab.url;
       // grab the full HTML from the page
       const html = await runInPage(tab.id, () => document.documentElement.outerHTML);
-      let doc = new DOMParser().parseFromString(html, 'text/html');
-      doc = pruneDoc(doc)
-
-      const titleEl = doc.querySelector('title');
-      const metaDescEl = doc.querySelector('meta[name="description"]');
-      const titleText = titleEl?.textContent.trim() || '';
-      const descText = metaDescEl?.getAttribute('content')?.trim() || '';
-
-      const md = generateMD(doc, pageUrl)
-
-      const markdown = [
-        titleText ? `# ${titleText}` : '',
-        descText ? `> ${descText}` : '',
-        md
-      ].filter(Boolean).join('\n\n');
+      const { markdown } = convertPage(html, pageUrl);
       urlMdEl.textContent = markdown;
       mdSizeEl.textContent = `${markdown.length.toLocaleString()} characters`;
       show(copyBtn, 'flex');   // only once there is something to copy
@@ -401,23 +355,16 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   function pruneDoc(doc) {
-    doc.querySelectorAll('style, script:not([type="application/ld+json"])')
+    doc.querySelectorAll('style, script:not([type="application/ld+json"], [type="application/json+ld"])')
       .forEach(el => el.remove());
-
-    const walker = doc.createTreeWalker(
-      doc.body,
-      NodeFilter.SHOW_TEXT,
-      null,
-      false
-    );
-    let node;
-    while (node = walker.nextNode()) {
-      node.nodeValue = node.nodeValue
-        .trim()               // remove leading/trailing
-        .replace(/\t/g, ' ')  // tabs → spaces
-        .replace(/ {2,}/g, ' '); // collapse multi-spaces
-    }
-    return doc
+    // textContent skips <br>, which would join lines of code
+    doc.querySelectorAll('pre br').forEach(br => br.replaceWith('\n'));
+    // icon-only links: use the name screen readers announce
+    doc.querySelectorAll('a[aria-label], a[title]').forEach(a => {
+      if (a.textContent.trim() || a.querySelector('img')) return;
+      a.textContent = a.getAttribute('aria-label') || a.getAttribute('title');
+    });
+    return doc;
   }
 
   async function runInPage(tabId, func) {
@@ -429,53 +376,86 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function collectUrls(sitemapUrl, seen = new Set()) {
-    if (seen.has(sitemapUrl)) return [];
     seen.add(sitemapUrl);
-
-    const res = await fetchWithRetry(sitemapUrl);
-    const xml = await res.text();
-
-    // grab all <loc>…</loc> entries
-    const locs = Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), m => m[1].trim());
+    const xml = await readText(await fetchWithRetry(sitemapUrl));
+    const isIndex = /<(\w+:)?sitemapindex[\s>]/.test(xml);
     const pageUrls = [];
 
-    for (const loc of locs) {
+    for (const [, loc] of xml.matchAll(/<loc>([\s\S]*?)<\/loc>/g)) {
       // resolve relative or absolute URL against the sitemap’s URL
-      const resolvedUrl = new URL(loc, sitemapUrl).href;
-
-      if (resolvedUrl.endsWith('.xml')) {
-        // recurse into nested sitemap
-        pageUrls.push(...await collectUrls(resolvedUrl, seen));
-      } else {
-        pageUrls.push(resolvedUrl);
+      const url = resolveUrl(decodeXml(loc), sitemapUrl);
+      if (!/^https?:/.test(url)) {
+        log('info', `Skipping ${loc.trim()}: not a web page address`);
+      } else if (!isIndex && !/\.xml(\.gz)?$/i.test(new URL(url).pathname)) {
+        pageUrls.push(url);
+      } else if (!seen.has(url)) {
+        try {
+          pageUrls.push(...await collectUrls(url, seen));
+        } catch (err) {
+          // one broken nested sitemap should not cost the rest of the site
+          log('error', `Couldn’t read nested sitemap ${url}: ${err.message}`);
+          failedSitemaps++;
+        }
       }
     }
 
     return pageUrls;
   }
 
-  async function fetchWithRetry(url, attempt = 1) {
-    try {
-      const res = await fetch(url);
-      if (res.status === 429) {
-        const ra = parseInt(res.headers.get('Retry-After'));
-        const wait = (!isNaN(ra) ? ra * 1000 : Math.min(2 ** attempt * 1000, 30000));
-        log('error', `429 received, waiting ${wait / 1000}s`);
-        await delay(wait);
-        if (attempt < 5) return fetchWithRetry(url, attempt + 1);
-        throw new Error('Max retries reached');
-      }
-      if (!res.ok) throw new Error(res.statusText);
-      return res;
-    } catch (err) {
-      if (attempt < 5) {
-        const wait = Math.min(2 ** attempt * 1000, 30000);
-        log('error', `Error: ${err.message}, retrying in ${wait / 1000}s`);
-        await delay(wait);
-        return fetchWithRetry(url, attempt + 1);
-      }
-      throw err;
+  // Text of a <loc>: unwraps CDATA and decodes entities such as &amp;
+  function decodeXml(text) {
+    const cdata = text.match(/<!\[CDATA\[([\s\S]*?)\]\]>/);
+    if (cdata) return cdata[1].trim();
+    return new DOMParser().parseFromString(text, 'text/html').documentElement.textContent.trim();
+  }
+
+  // Response body as text: unpacks .gz files and honours the page’s own charset
+  async function readText(res) {
+    let bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      const unzipped = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      bytes = new Uint8Array(await new Response(unzipped).arrayBuffer());
     }
+    const declared = /(?:charset|encoding)\s*=\s*["']?([\w-]+)/i;
+    const head = new TextDecoder('latin1').decode(bytes.slice(0, 1024));
+    const charset = (res.headers.get('Content-Type') || '').match(declared)?.[1]
+      || head.match(declared)?.[1]
+      || 'utf-8';
+    try {
+      return new TextDecoder(charset).decode(bytes);
+    } catch (e) {
+      return new TextDecoder().decode(bytes);   // unknown charset name
+    }
+  }
+
+  // Retries network errors, 429 and 5xx. Other 4xx answers will not change.
+  async function fetchWithRetry(url, maxAttempts = 5) {
+    for (let attempt = 1; ; attempt++) {
+      let error;
+      let retry = true;
+      let wait = Math.min(2 ** attempt * 1000, 30000);
+      try {
+        const res = await fetch(url);
+        if (res.ok) return res;
+        error = new Error(`HTTP ${res.status} ${res.statusText}`.trim());
+        retry = res.status === 429 || res.status >= 500;
+        const retryAfter = parseInt(res.headers.get('Retry-After'));
+        if (retryAfter >= 0) wait = Math.min(retryAfter * 1000, 60000);
+      } catch (err) {
+        error = err;
+      }
+      if (!retry || attempt >= maxAttempts) throw error;
+      log('error', `${error.message}, retrying in ${wait / 1000}s`);
+      await delay(wait);
+    }
+  }
+
+  // Pages such as /list?page=1 and /list?page=2 share a path, so number the repeats
+  function uniqueName(name, used) {
+    let unique = name;
+    for (let n = 2; used.has(unique); n++) unique = `${name}-${n}`;
+    used.add(unique);
+    return unique;
   }
 
   function slugify(path) {
@@ -488,8 +468,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function updateProgress() {
-    // pages that failed to load never reach completedCount, so count outcomes instead
-    const handled = Math.min(llmsTxtEntries.length + failedCount, totalCount);
+    const handled = llmsTxtEntries.length + failedCount;
     const pct = totalCount ? Math.round((handled / totalCount) * 100) : 0;
     document.getElementById('progress-bar').style.width = pct + '%';
     document.getElementById('progress-container').setAttribute('aria-valuenow', pct);
@@ -512,10 +491,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function show(el, v = 'block') { if (el) el.style.display = v; }
 
   function normalizeWhitespace(str) {
-    return str
-      .trim()                   // remove leading/trailing
-      .replace(/\t/g, ' ')      // tabs → single space
-      .replace(/ {2,}/g, ' ');  // collapse 2+ spaces to one
+    return str.trim().replace(/\s+/g, ' ');
   }
 
   function delay(ms) {
