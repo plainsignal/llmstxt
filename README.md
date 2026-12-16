@@ -86,6 +86,12 @@ cd test && npm install && npx playwright install chromium
 make -C .. test
 ```
 
+### Releasing
+
+1. Raise `version` in `extension/manifest.json` and merge it to `main`. The **Release** workflow tests the extension and publishes a GitHub release.
+2. Download `llmstxt-extension-v<version>.zip` from the [latest release](https://github.com/plainsignal/llmstxt/releases/latest).
+3. Upload it in the [Chrome Web Store dashboard](https://chrome.google.com/webstore/devconsole) under **Package**.
+
 ## Related Content
 
 - [AI,LLM,Bot Analytics - Measure LLM Visits To Your Web Content](https://plainsignal.com/ai-llm-bot-analytics)
