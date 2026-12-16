@@ -370,6 +370,13 @@ test('copies each embed snippet, and says so when copying fails', async () => {
   assert.ok((await popup.evaluate(() => window.labels)).includes('Failed to copy'));
 });
 
+test('links llms.txt as describedby and a page as alternate', async () => {
+  const links = await popup.locator('.snippet code').evaluateAll(codes => codes
+    .map(c => new DOMParser().parseFromString(c.textContent, 'text/html').querySelector('link'))
+    .filter(Boolean).map(l => [l.rel, new URL(l.href).pathname]));
+  assert.deepEqual(links, [['describedby', '/llms.txt'], ['alternate', '/path/to/llms-full.txt']]);
+});
+
 test('tabs work from the keyboard', async () => {
   const selected = () => popup.getAttribute('[role=tab][aria-selected=true]', 'data-tab');
   await popup.focus('#tab-sitemap');

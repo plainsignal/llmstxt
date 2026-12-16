@@ -43,7 +43,7 @@ example.com.zip
   - Ready-to-copy tags that help AI tools find your files:
 
     ```html
-    <link rel="alternate" type="text/markdown" href="https://example.com/llms.txt" title="LLM-friendly version">
+    <link rel="describedby" type="text/markdown" href="https://example.com/llms.txt" title="LLM-friendly version">
     <meta name="llms-txt" content="https://example.com/llms.txt">
     ```
 
